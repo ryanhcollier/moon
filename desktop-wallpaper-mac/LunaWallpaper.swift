@@ -180,6 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         isFullMoon = defaults.bool(forKey: fullMoonKey)
 
         setupMenuBar()
+        ensureDarkMenuBarBackdrop()
         rebuildWallpaperWindows()
         registerNotifications()
     }
@@ -209,7 +210,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     }
 
     @objc private func handleScreenChange() {
+        ensureDarkMenuBarBackdrop()
         rebuildWallpaperWindows()
+    }
+
+    /// Sets a solid pure-black static wallpaper underneath our live WebGL windows on every screen
+    /// so macOS renders the menu bar at the top of each display in pure black with light text
+    /// (preventing light-wallpaper frosted scrims and dark menu bar text on external monitors).
+    private func ensureDarkMenuBarBackdrop() {
+        let fm = FileManager.default
+        guard let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return
+        }
+        let dir = appSupport.appendingPathComponent("LunaWallpaper", isDirectory: true)
+        let blackURL = dir.appendingPathComponent("black.png")
+
+        if !fm.fileExists(atPath: blackURL.path) {
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let width = 16
+            let height = 16
+            if let rep = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: width,
+                pixelsHigh: height,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            ) {
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                NSColor.black.setFill()
+                NSRect(x: 0, y: 0, width: width, height: height).fill()
+                NSGraphicsContext.restoreGraphicsState()
+                if let pngData = rep.representation(using: .png, properties: [:]) {
+                    try? pngData.write(to: blackURL, options: .atomic)
+                }
+            }
+        }
+
+        guard fm.fileExists(atPath: blackURL.path) else { return }
+
+        let options: [NSWorkspace.DesktopImageOptionKey: Any] = [
+            .imageScaling: NSImageScaling.scaleAxesIndependently.rawValue,
+            .allowClipping: true,
+            .fillColor: NSColor.black
+        ]
+
+        for screen in NSScreen.screens {
+            let current = NSWorkspace.shared.desktopImageURL(for: screen)
+            if current?.standardizedFileURL != blackURL.standardizedFileURL {
+                try? NSWorkspace.shared.setDesktopImageURL(blackURL, for: screen, options: options)
+            }
+        }
     }
 
     @objc private func handleSleep() {
