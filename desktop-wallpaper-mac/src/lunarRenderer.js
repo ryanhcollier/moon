@@ -53,6 +53,8 @@ export class LunarRenderer {
     this.earthshineLight = null;
     this.ambientLight = null;
     this.atmosphereGlow = null;
+    this.limbGlowMesh = null;
+    this.isDesktopWallpaper = window.location.protocol === 'luna:';
 
     this.textureLoader = new THREE.TextureLoader();
     this.currentTier = '2k';
@@ -74,7 +76,9 @@ export class LunarRenderer {
       uDayProgress: { value: 0.0 },
       uIllumination: { value: 1.0 },
       uSunDirection: { value: new THREE.Vector3(1, 0, 0) },
-      uSkyScatter: { value: new THREE.Color(0x7285b9) }
+      uSkyScatter: { value: new THREE.Color(0x7285b9) },
+      uMoonCenter: { value: new THREE.Vector3(0, 0, 0) },
+      uMoonRadius: { value: this.moonRadius }
     };
 
     this.init();
@@ -118,6 +122,11 @@ export class LunarRenderer {
 
     // 6. Moon Mesh with Custom Soft-Edge Blur and Highlight Shader
     this.setupMoonMesh();
+
+    // 6b. Desktop Wallpaper Only: Slight blurred glow on the brightest sunlit limb
+    if (this.isDesktopWallpaper) {
+      this.setupLimbGlow();
+    }
 
     // 7. Window Resize
     window.addEventListener('resize', () => this.onWindowResize());
@@ -235,6 +244,111 @@ export class LunarRenderer {
     this.orientationGroup.add(this.moonMesh);
 
     this.loadTextures(tier);
+  }
+
+  /**
+   * Desktop Wallpaper Only:
+   * Subtle blurred outer glow hugging the brightest sunlit limb of the moon,
+   * while keeping the shadow/terminator side completely clear so it maintains
+   * its gradual fade out into the background.
+   */
+  setupLimbGlow() {
+    const planeSize = this.moonRadius * 3.1;
+    const geometry = new THREE.PlaneGeometry(planeSize, planeSize);
+
+    const material = new THREE.ShaderMaterial({
+      uniforms: {
+        uSunDirection: this.uniforms.uSunDirection,
+        uDayProgress: this.uniforms.uDayProgress,
+        uIllumination: this.uniforms.uIllumination,
+        uMoonCenter: this.uniforms.uMoonCenter,
+        uMoonRadius: this.uniforms.uMoonRadius
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+          vWorldPos = worldPosition.xyz;
+          gl_Position = projectionMatrix * viewMatrix * worldPosition;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uSunDirection;
+        uniform float uDayProgress;
+        uniform float uIllumination;
+        uniform vec3 uMoonCenter;
+        uniform float uMoonRadius;
+        varying vec3 vWorldPos;
+
+        // Interleaved gradient noise for 1-LSB dithering (prevents 8-bit banding on solid skies)
+        float ign(vec2 p) {
+          return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+        }
+
+        void main() {
+          vec3 ro = cameraPosition - uMoonCenter;
+          vec3 rd = normalize(vWorldPos - cameraPosition);
+
+          // Exact closest point along view ray to the moon's center
+          float t = max(0.0, -dot(ro, rd));
+          vec3 closest = ro + rd * t;
+          float dist = length(closest);
+          float r = dist / uMoonRadius;
+
+          // Keep glow strictly on and just outside the limb
+          if (r < 0.96 || r > 1.42) discard;
+
+          // True silhouette surface normal tilted slightly toward the camera by arcsin(R/d)
+          float camDist = length(ro);
+          float sinTheta = clamp(uMoonRadius / max(camDist, uMoonRadius + 0.001), 0.0, 0.99);
+          float cosTheta = sqrt(max(0.0, 1.0 - sinTheta * sinTheta));
+          vec3 limbRadial = normalize(closest);
+          vec3 toCam = normalize(ro);
+          vec3 limbNormal = normalize(limbRadial * cosTheta + toCam * sinTheta);
+
+          vec3 sunDir = normalize(uSunDirection);
+          float sunDot = dot(limbNormal, sunDir);
+
+          // Concentrate glow on the brightest sunlit edge; zero on the dark side
+          // Full moon adds a soft uniform lift as illumination approaches 1.0
+          float fullMoonLift = smoothstep(0.92, 1.0, uIllumination) * 0.55;
+          float brightMask = smoothstep(0.04, 0.72, sunDot);
+          brightMask = clamp(brightMask + fullMoonLift * smoothstep(-0.1, 0.3, sunDot), 0.0, 1.0);
+          // Accentuate the brightest peak slightly while preserving smooth falloff
+          brightMask = pow(brightMask, 1.35);
+
+          // Tight Gaussian-like blurred halo right along the outer limb
+          float edgeDist = max(0.0, r - 0.994);
+          float innerFade = smoothstep(0.965, 0.998, r);
+          float outerBlur = exp(-edgeDist * 24.0) * 0.72 + exp(-edgeDist * 9.5) * 0.28;
+          float outerCut = smoothstep(1.40, 1.04, r);
+
+          float intensity = innerFade * outerBlur * outerCut * brightMask;
+
+          // Subtle photographic strength: slightly softer in daytime sky
+          float strength = mix(0.30, 0.20, uDayProgress);
+          float alpha = clamp(intensity * strength, 0.0, 1.0);
+
+          // Dither 1 LSB to eliminate any visible banding on pure black/solid backgrounds
+          float dither = (ign(gl_FragCoord.xy) - 0.5) / 255.0;
+          vec3 nightGlow = vec3(0.86, 0.92, 1.0);
+          vec3 dayGlow = vec3(0.96, 0.98, 1.0);
+          vec3 glowColor = mix(nightGlow, dayGlow, uDayProgress);
+
+          alpha = clamp(alpha + dither, 0.0, 1.0);
+          if (alpha <= 0.0005) discard;
+
+          gl_FragColor = vec4(glowColor, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+
+    this.limbGlowMesh = new THREE.Mesh(geometry, material);
+    this.limbGlowMesh.renderOrder = -1;
+    this.orientationGroup.add(this.limbGlowMesh);
   }
 
   loadTextures(tier) {
@@ -414,6 +528,9 @@ export class LunarRenderer {
         this.targetTiltZ,
         0.06
       );
+      if (this.limbGlowMesh) {
+        this.uniforms.uMoonCenter.value.copy(this.orientationGroup.position);
+      }
     }
 
     this.renderer.render(this.scene, this.camera);
