@@ -1,0 +1,18 @@
+[Unit]
+Description=LUNA Physical Button Daemon (Raspberry Pi GPIO 17)
+After=network.target
+
+[Service]
+Type=simple
+User=collier
+WorkingDirectory=/home/collier/dithermoon
+PermissionsStartOnly=true
+ExecStartPre=-/usr/bin/pinctrl set 17 ip pu
+ExecStart=/usr/bin/python3 /home/collier/dithermoon/button_daemon.py --pin 17 --port 8088
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

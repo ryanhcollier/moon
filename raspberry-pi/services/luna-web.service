@@ -1,0 +1,16 @@
+[Unit]
+Description=LUNA Web Server (Port 3001)
+After=network.target
+
+[Service]
+Type=simple
+User=collier
+WorkingDirectory=/home/collier/dithermoon
+ExecStart=/usr/bin/python3 /home/collier/dithermoon/server.py
+Restart=always
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

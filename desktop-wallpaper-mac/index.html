@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+  <title>New Tab</title>
+  <link rel="stylesheet" href="./src/style.css">
+</head>
+<body class="theme-night">
+  <div id="app-root">
+    <!-- 3D WebGL Canvas Layer -->
+    <div id="canvas-container"></div>
+
+    <!-- Sleek Glass Reflection Sheen (Matching Artboard Glare) -->
+    <div id="glass-glare"></div>
+
+    <!-- Minimalist Information Layer (Revealed Line-by-Line on Button Click) -->
+    <div id="info-overlay">
+      <!-- Bottom Left: Time, Date, Year -->
+      <div id="info-left" class="info-block">
+        <div id="info-time" class="info-primary info-line info-line-1">--:--:-- --</div>
+        <div id="info-date" class="info-secondary info-line info-line-2">------, ------ --</div>
+        <div id="info-year" class="info-tertiary info-line info-line-3">----</div>
+      </div>
+
+      <!-- Bottom Right: Phase %, Next Rise, Next Set -->
+      <div id="info-right" class="info-block text-right">
+        <div id="info-phase" class="info-primary info-line info-line-1">Moon Phase: --%</div>
+        <div id="info-rise" class="info-secondary info-line info-line-2">Next Rise: --:-- --</div>
+        <div id="info-set" class="info-tertiary info-line info-line-3">Next Set: --:-- --</div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
